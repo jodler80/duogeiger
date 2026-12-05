@@ -218,6 +218,9 @@ Einstieg: https://core.telegram.org/bots
 
 ## Compilieren
 
+Vollständige Liste der benötigten Software, Versionen, lokalen Dateien und Einrichtung (auch für einen neuen Rechner):
+[docs/ENTWICKLUNGSUMGEBUNG.md](docs/ENTWICKLUNGSUMGEBUNG.md)
+
 ### Voraussetzungen
 
 - [PlatformIO](https://platformio.org/) (VS Code Extension oder CLI)
