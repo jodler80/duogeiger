@@ -141,9 +141,10 @@ Basis-Topic: `<Prefix>/<Hostname>/`
 | `uptime_s`, `boot_count` | Laufzeit; Neustart-Zähler (im NVS, überlebt Stromausfall) — unterscheidet echte Neustarts von Reconnects |
 | `ntp_ok` | Uhrzeit per NTP synchronisiert |
 | `reset_reason` | `PowerOn`, `Software`, `Panic`, `TaskWatchdog`, `InterruptWatchdog`, `Brownout`, … (siehe Hinweis unten) |
-| `restart_reason` | vom Gerät selbst gespeicherter Grund vor einem Neustart (z. B. `Firmware-Update`, `WLAN-SSID geaendert`), sonst leer |
+| `restart_reason` | vom Gerät selbst gespeicherter Grund vor einem Neustart (z. B. `Firmware-Update`, `WLAN-SSID geaendert`, `MQTT 30 min offline`), sonst leer |
 | `rssi`, `channel`, `bssid` | Funkqualität und verbundener Access Point |
 | `wifi_reconnects`, `mqtt_reconnects` | erfolgreiche Neuverbindungen seit Boot |
+| `wifi_roams` | vom Gerät selbst eingeleitete Wechsel zu einem stärkeren Access Point seit Boot (siehe Abschnitt WLAN, Mesh) |
 | `wifi_disconnects`, `wifi_disc_reason`, `wifi_disc_reason_name` | WLAN-Abbrüche/Fehlversuche seit Boot und Grundcode des letzten (z. B. 200 `BEACON_TIMEOUT` = Funk/Strom, 2/3/8 = vom AP abgemeldet, 202 `AUTH_FAIL`) |
 | `mqtt_state` | `PubSubClient::state()` (0 = verbunden, −2 = Verbindung fehlgeschlagen, −3 = Verbindung verloren, −4 = Timeout, 5 = nicht autorisiert) |
 | `heap_free`, `heap_min`, `heap_maxblock` | freier Heap, Minimum seit Boot, größter zusammenhängender Block |
@@ -163,20 +164,50 @@ Ein Absturz im Betrieb zeigt sich als `Panic`/`TaskWatchdog` oder `OtherWatchdog
 
 - Hostname im Router = in der Webkonfiguration eingestellter Name (setzt IotWebConf vor `WiFi.begin()`).
 - WLAN-Stromsparmodus ist aus (`WIFI_NO_SLEEP`), solange BLE nicht aktiv ist — BLE und WLAN brauchen gemeinsam den Modem-Sleep.
-- Sendeleistung 19,5 dBm (Maximum).
+- Sendeleistung 19,5 dBm (Maximum), einstellbar mit `WIFI_TX_POWER` in `userdefines.h` (z. B. `WIFI_POWER_11dBm`).
+  Weniger Sendeleistung senkt die Stromspitzen beim Senden – einen Versuch wert, wenn das Gerät nahe am Access Point steht und
+  trotzdem Abbrüche mit Grund 34 `MISSING_ACKS` zeigt (der Access Point bestätigt die Pakete des Geräts nicht).
 - Kein Access-Point-Modus mehr beim Start: das Gerät verbindet sich sofort mit dem Heim-WLAN (`skipApStartup()`).
   Den eigenen Access Point `duogeiger` öffnet es nur noch, wenn keine WLAN-Daten eingerichtet sind oder die Verbindung scheitert.
-- Verbindungs-Timeout 120 s (`WIFI_CONNECTION_TIMEOUT_MS`): erst danach fällt IotWebConf kurz in den eigenen Access-Point-Modus
-  zurück. Hintergrund: Mit dem früheren AP-Start dauerte es nach dem Wechsel AP → Heim-WLAN 24–60 s bis zur IP-Adresse
-  (DHCP-Server antwortet in Millisekunden, die Verzögerung lag im ESP32). Ohne AP-Start: **ca. 7–8 s vom Einschalten bis zur IP**
-  (Befund: `docs/WLAN-START-BEFUND-2026-11-23.md`). Ein Rückfall in den AP-Modus führt wieder über diesen langsamen Weg,
-  daher das lange Zeitlimit.
+- Ein Verbindungsversuch darf 120 s dauern (`WIFI_CONNECTION_TIMEOUT_MS`). Scheitert er, versucht es das Gerät sofort erneut;
+  nur jeder 5. Fehlversuch (`WIFI_AP_FALLBACK_EVERY`, also etwa alle 10 min) öffnet kurz den eigenen Access Point, damit sich
+  z. B. nach einer Änderung des WLAN-Passworts neue Zugangsdaten eintragen lassen. Hintergrund: Solange der eigene Access Point
+  offen ist, sucht das Gerät nicht nach dem Heim-WLAN, und mit dem früheren AP-Start dauerte es nach dem Wechsel AP → Heim-WLAN
+  24–60 s bis zur IP-Adresse (die Verzögerung lag im ESP32). Ohne AP-Start: **ca. 7–8 s vom Einschalten bis zur IP**
+  (Befund: `docs/WLAN-START-BEFUND-2026-11-23.md`).
 - Beim ersten Verbindungsversuch nach einem Neustart meldet der ESP32 meist `AUTH_FAIL` (202): Die Fritzbox hält noch die alte
   Anmeldung. Der Core versucht es sofort erneut (0,1 s). Scheitert es danach endgültig (`WL_CONNECT_FAILED`), startet die
   Firmware nach 5 s selbst einen neuen Versuch.
 - Beim Start listet das Log alle sichtbaren Access Points mit Signalstärke (`WiFi scan: …`) – zum Vergleich mit anderen Geräten
   am selben Ort (Antennen-/Standortprüfung).
 - Bei RSSI unter ca. −75 dBm hilft Software kaum noch: Standort, Repeater oder Board mit Antennenbuchse.
+
+### Mesh-WLAN (mehrere Access Points mit gleichem Namen)
+
+In einem Mesh-WLAN (z. B. Router und Repeater mit gemeinsamem Netznamen) wählt der ESP32 ohne Hilfe nicht zuverlässig den
+nächstgelegenen Access Point, und er bleibt bei schlechtem Signal dort, bis die Verbindung abreißt. Beobachtet wurde ein Gerät
+2 m neben einem Repeater, das sich immer wieder mit einem weit entfernten Access Point (−74 dBm) verband – mit hunderten
+Abbrüchen am Tag. Die Firmware hilft sich deshalb selbst (Code: `wifi_mesh.cpp`, Regeln: `wifi_logic.h`, PC-getestet):
+
+- **Stärksten Access Point wählen:** Vor jedem Verbindungsversuch sucht das Gerät einmal alle Kanäle ab (1–2 s) und verbindet
+  sich gezielt mit dem stärksten Access Point des eigenen Netzes. Standard des ESP32 ist, den *ersten* passenden zu nehmen.
+  Bewusst als eigener Scan statt über `WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN)`: So gilt die Auswahl nur für diesen
+  Versuch, und im WLAN-Treiber bleibt keine geänderte Einstellung für die laufende Verbindung zurück.
+- **Zurückhaltend im Betrieb:** Solange die Verbindung steht, fragt die Firmware den WLAN-Treiber nur selten ab (Signalstärke
+  alle 10 min, Verbindungszustand alle 10 s).
+- **Roaming light:** Ist das Signal schwächer als −67 dBm (`WIFI_ROAM_WEAK_RSSI`), sucht das Gerät alle 10 min
+  (`WIFI_ROAM_INTERVAL_MS`) im Hintergrund. Gibt es einen Access Point gleichen Namens, der mindestens 10 dB stärker ist
+  (`WIFI_ROAM_MIN_GAIN_DB`), wechselt es gezielt dorthin (Zähler `wifi_roams`). Die Adresse des neuen Access Points gilt nur für
+  diesen einen Versuch – wechselt das Mesh später den Kanal, findet das Gerät ihn trotzdem wieder.
+- **Selbstheilung:** Besteht 30 min lang keine Verbindung (`WIFI_OFFLINE_RESTART_MS`; mit MQTT zählt die MQTT-Verbindung, sonst
+  das WLAN), startet das Gerät neu. `restart_reason` zeigt danach z. B. `MQTT 30 min offline`. Der Messwert-Puffer im RAM geht
+  dabei verloren; eine Konfiguration über den eigenen Access Point muss innerhalb dieser Zeit abgeschlossen sein.
+- **Warum nicht die Mesh-Lenkung des Routers?** Router lenken Geräte über 802.11k/v zum besten Access Point. Der verwendete
+  Arduino-Core (2.0.x) ist ohne diese Unterstützung gebaut; ein Router kann den ESP32 daher nicht lenken.
+- **Router-Seite:** Wechselt der Router den 2,4-GHz-Kanal automatisch, verbinden sich alle Geräte neu. Ein fest eingestellter
+  Kanal kann helfen, ebenso – falls das alles nicht reicht – ein eigener Netzname für den nächstgelegenen Repeater.
+
+Alle Grenzwerte lassen sich in `userdefines.h` ändern (siehe `userdefines-example.h`).
 - Ein Firmware-Update über WLAN braucht eine stabile Verbindung; reißt sie ab, meldet der Browser eine leere Antwort
   (`NS_ERROR_NET_EMPTY_RESPONSE`), die alte Firmware läuft unverändert weiter.
 
@@ -321,6 +352,7 @@ https://multigeiger.readthedocs.org/ (Englisch + Deutsch)
 
 | Commit | Änderung |
 |--------|----------|
+| 05.12.2026 | Mesh-WLAN: stärksten Access Point wählen (eigener Scan vor dem Verbinden), Roaming bei schwachem Signal (`wifi_roams`), seltener AP-Rückfall (jeder 5. Fehlversuch), Selbstheilung per Neustart nach 30 min offline; Regeln in `wifi_logic.h` mit PC-Tests |
 | 23.11.2026 | WLAN-Start ohne AP-Modus (`skipApStartup`, ~7–8 s bis IP); feste IP-Adresse und NTP-Server in der Webkonfiguration; WLAN-Abbruch-Grundcodes und Start-Scan; Neuversuch nach `AUTH_FAIL`; Hilfe-Link; `pinMode(-1)`-Meldung beseitigt; deutsche Code-Kommentare |
 | 23.11.2026 | Diagnose (`…/diag`, `/diag`, Statusseite), Last Will, Offline-Puffer `…/backlog`, `seq`/`ts`, NTP-Fallback, Remote-Syslog, ArduinoOTA, WLAN-Tuning; Logik in `mqtt_logic.h` mit PC-Tests; Bugfix Luftdruck Pa→hPa |
 | 23.11.2026 | Bugfixes: MQTT-Felder aus *einem* Intervall, `info` gleich beim Boot korrekt, Schwellwerte nur an einer Stelle, Division durch 0 im Ton-Interrupt; LF-Zeilenenden |

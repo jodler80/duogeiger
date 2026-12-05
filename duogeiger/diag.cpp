@@ -122,6 +122,11 @@ void diag_wifi_connected() {
   }
 }
 
+// Zählt einen vom Gerät selbst eingeleiteten Wechsel zu einem stärkeren Zugangspunkt.
+void diag_wifi_roamed() {
+  d.wifi_roams++;
+}
+
 // Zählt MQTT-Verbindungen; ab zweitem Erfolg werden Reconnects registriert.
 void diag_mqtt_connected() {
   if (++mqtt_connects > 1)
@@ -154,7 +159,7 @@ int diag_json(char *buf, size_t len, int mqtt_state) {
                   "\"reset_reason\":\"%s\",\"restart_reason\":\"%s\","
                   "\"rssi\":%d,\"channel\":%d,\"bssid\":\"%s\","
                   "\"wifi_reconnects\":%u,\"wifi_disconnects\":%u,\"wifi_disc_reason\":%u,"
-                  "\"wifi_disc_reason_name\":\"%s\",\"mqtt_reconnects\":%u,\"mqtt_state\":%d,"
+                  "\"wifi_disc_reason_name\":\"%s\",\"wifi_roams\":%u,\"mqtt_reconnects\":%u,\"mqtt_state\":%d,"
                   "\"heap_free\":%u,\"heap_min\":%u,\"heap_maxblock\":%u,"
                   "\"loop_max_ms\":%lu,\"http_err\":%u,\"http_last_ms\":%lu}",
                   d.seq, (unsigned long)(millis() / 1000), d.boot_count,
@@ -163,7 +168,7 @@ int diag_json(char *buf, size_t len, int mqtt_state) {
                   wifi_up ? WiFi.RSSI() : 0, wifi_up ? WiFi.channel() : 0,
                   wifi_up ? WiFi.BSSIDstr().c_str() : "",
                   d.wifi_reconnects, d.wifi_disconnects, d.wifi_disc_reason,
-                  diag_wifi_reason_name(d.wifi_disc_reason), d.mqtt_reconnects, mqtt_state,
+                  diag_wifi_reason_name(d.wifi_disc_reason), d.wifi_roams, d.mqtt_reconnects, mqtt_state,
                   ESP.getFreeHeap(), ESP.getMinFreeHeap(), ESP.getMaxAllocHeap(),
                   d.loop_max_ms, d.http_err, d.http_last_ms);
 }

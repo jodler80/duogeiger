@@ -22,6 +22,7 @@
 #include "ble.h"
 #include "clock.h"
 #include "diag.h"
+#include "wifi_mesh.h"
 
 // WiFi tuning for weak connections (can be overridden in userdefines.h)
 // Disable WiFi modem sleep -> fewer missed beacons / lost packets, ~+80 mA.
@@ -29,9 +30,15 @@
 #ifndef WIFI_NO_SLEEP
 #define WIFI_NO_SLEEP true
 #endif
-// How long IotWebConf tries to (re)connect before it falls back to its own AP for a while.
-// 120 s: the DHCP server in the network took 24–60 s to hand out an address (23.11.2026);
-// with 60 s the connection was sometimes given up shortly before the IP arrived.
+// Sendeleistung des WLAN. Standard ist das Maximum (19,5 dBm). Steht das Gerät nahe am Access Point,
+// reicht oft weniger (z. B. WIFI_POWER_11dBm); das senkt die Stromspitzen beim Senden.
+#ifndef WIFI_TX_POWER
+#define WIFI_TX_POWER WIFI_POWER_19_5dBm
+#endif
+// Wie lange ein einzelner Verbindungsversuch dauern darf, bevor er als gescheitert gilt [ms].
+// Danach versucht es das Gerät erneut; nur jeder n-te Fehlversuch öffnet kurz den eigenen
+// Access Point (WIFI_AP_FALLBACK_EVERY, siehe wifi_mesh.cpp). Großzügig bemessen, damit ein
+// langsamer Verbindungsaufbau nicht kurz vor dem Ziel abgebrochen wird.
 #ifndef WIFI_CONNECTION_TIMEOUT_MS
 #define WIFI_CONNECTION_TIMEOUT_MS 120000
 #endif
@@ -66,7 +73,7 @@ static bool wifi_ble_active = false;
 static void apply_wifi_tuning() {
   if (WIFI_NO_SLEEP && !wifi_ble_active)
     WiFi.setSleep(false);
-  WiFi.setTxPower(WIFI_POWER_19_5dBm);  // max. (also the core default, set explicitly)
+  WiFi.setTxPower(WIFI_TX_POWER);  // Standard: Maximum 19,5 dBm (wie der Core), siehe oben
 }
 
 // Registriert IotWebConf-WLAN-Callbacks für Tuning und Statusprotokoll.
@@ -76,12 +83,16 @@ void setup_wifi_tuning(bool ble_active) {
   // IotWebConf already sets the hostname (= thing name) before WiFi.begin().
   iotWebConf.setWifiConnectionHandler([](const char *ssid, const char *password) {
     apply_ip_config();  // fixed IP from the web configuration, otherwise DHCP
-    WiFi.begin(ssid, password);
+    wifi_mesh_begin(ssid, password);  // stärksten Zugangspunkt wählen (Mesh), siehe wifi_mesh.h
     apply_wifi_tuning();
   });
+  // Gescheiterter Verbindungsversuch: meist sofort erneut versuchen statt in den eigenen
+  // Access Point zu wechseln (dort würde das Gerät gar nicht mehr nach dem Heim-WLAN suchen).
+  iotWebConf.setWifiConnectionFailedHandler([]() { return wifi_mesh_connection_failed(); });
   iotWebConf.setWifiConnectionCallback([]() {
     apply_wifi_tuning();
     diag_wifi_connected();
+    wifi_mesh_connected();
     log(INFO, "WiFi connected: RSSI %d dBm, channel %d, BSSID %s, sleep %s",
         WiFi.RSSI(), WiFi.channel(), WiFi.BSSIDstr().c_str(), WiFi.getSleep() ? "on" : "off");
   });
@@ -462,6 +473,9 @@ void loop() {
 
   // do any other periodic updates for LoRaWAN(tm) uplinks
   poll_transmission(wifi_status);
+
+  // WLAN: bei schwachem Signal stärkeren Zugangspunkt suchen; Neustart nach langer Offline-Zeit
+  poll_wifi_mesh(wifi_status, get_status(STATUS_MQTT) != ST_MQTT_OFF);
 
   long current_loop_duration;
   current_loop_duration = millis() - current_ms;

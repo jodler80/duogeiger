@@ -18,6 +18,7 @@ struct DiagData {
   uint32_t seq;                 // number of the last measurement record (0 = none yet)
   uint32_t wifi_disconnects;    // WiFi disconnect events reported by the ESP32 since boot
   uint8_t wifi_disc_reason;     // reason code of the last disconnect (0 = none yet), e.g. 200 = beacon timeout
+  uint32_t wifi_roams;          // Wechsel zu einem stärkeren Zugangspunkt seit dem Start (siehe wifi_mesh.h)
 };
 
 // Text for a WiFi disconnect reason code, e.g. "BEACON_TIMEOUT".
@@ -43,6 +44,8 @@ void diag_reset_loop_max();
 void diag_wifi_connected();
 // Zählt MQTT-Reconnects; die erste Verbindung zählt nicht.
 void diag_mqtt_connected();
+// Zählt einen Wechsel zu einem stärkeren Zugangspunkt (Roaming).
+void diag_wifi_roamed();
 // Markiert Uploadfehler und speichert Uploaddauer in ms.
 void diag_http_result(bool ok, unsigned long duration_ms);
 // Erzeugt fortlaufende Messungsnummer (seq).

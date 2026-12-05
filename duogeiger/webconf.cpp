@@ -259,6 +259,7 @@ static void build_diag_block(char *buf, size_t len) {
     "<tr><td>Letzter Reset</td><td><b>%s</b>%s%s%s</td></tr>"
     "<tr><td>Kanal / AP</td><td><b>%d</b> <span class='unit'>%s</span></td></tr>"
     "<tr><td>WLAN- / MQTT-Reconnects</td><td><b>%u / %u</b></td></tr>"
+    "<tr><td>AP-Wechsel (Roaming)</td><td><b>%u</b></td></tr>"
     "<tr><td>MQTT-Status</td><td><b>%d</b> <span class='unit'>(Puffer: %d)</span></td></tr>"
     "<tr><td>Heap frei / min / Block</td><td><b>%u</b> <span class='unit'>/ %u / %u</span></td></tr>"
     "<tr><td>Max. Schleife</td><td><b>%lu</b> <span class='unit'>ms</span></td></tr>"
@@ -271,6 +272,7 @@ static void build_diag_block(char *buf, size_t len) {
     d.restart_reason[0] ? " <span class='unit'>(" : "", d.restart_reason, d.restart_reason[0] ? ")</span>" : "",
     WiFi.channel(), WiFi.BSSIDstr().c_str(),
     d.wifi_reconnects, d.mqtt_reconnects,
+    d.wifi_roams,
     get_mqtt_state(), get_mqtt_backlog_count(),
     ESP.getFreeHeap(), ESP.getMinFreeHeap(), ESP.getMaxAllocHeap(),
     d.loop_max_ms,

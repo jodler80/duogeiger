@@ -90,8 +90,24 @@
 // Automatically ignored while BLE is active (coexistence needs modem sleep).
 #define WIFI_NO_SLEEP true
 
-// Time IotWebConf tries to (re)connect before falling back to its own AP [ms].
+// WLAN-Sendeleistung, z. B. WIFI_POWER_19_5dBm (Maximum, Standard), WIFI_POWER_15dBm, WIFI_POWER_11dBm.
+#define WIFI_TX_POWER WIFI_POWER_19_5dBm
+
+// Maximale Dauer eines einzelnen WLAN-Verbindungsversuchs [ms].
 #define WIFI_CONNECTION_TIMEOUT_MS 120000
+
+// Mesh-WLAN (mehrere Zugangspunkte mit gleichem Namen), siehe wifi_mesh.h:
+// Unterhalb dieser Signalstärke [dBm] sucht das Gerät alle WIFI_ROAM_INTERVAL_MS nach einem
+// Zugangspunkt, der mindestens WIFI_ROAM_MIN_GAIN_DB stärker ist, und wechselt dorthin.
+#define WIFI_ROAM_WEAK_RSSI -67
+#define WIFI_ROAM_MIN_GAIN_DB 10
+#define WIFI_ROAM_INTERVAL_MS (10UL * 60 * 1000)   // 0 = Roaming aus
+// Nach jedem wievielten gescheiterten Verbindungsversuch der eigene Access Point (zur
+// Konfiguration) geöffnet wird. 0 = nie, 1 = nach jedem Fehlversuch.
+#define WIFI_AP_FALLBACK_EVERY 5
+// Selbstheilung: Neustart nach so langer Zeit ohne Verbindung (MQTT, falls eingerichtet, sonst WLAN).
+// 0 = aus. Ein Neustart leert den Messwert-Puffer im RAM.
+#define WIFI_OFFLINE_RESTART_MS (30UL * 60 * 1000)
 
 // Firmware update over the network (PlatformIO "espota", port 3232).
 // Password = admin password of the web configuration.
